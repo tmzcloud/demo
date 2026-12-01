@@ -14,7 +14,7 @@
     'use strict';
 
     // ==========================================
-    // 🎨 【全局自定义颜色配置区】
+    // 🎨 【全局自定义颜色 / 间距配置区】
     // ==========================================
     const LINK_COLOR = "#ff0055";           // 左侧 Location 连线颜色
     const MENU_LINK_COLOR = "#ff0055";      // 右侧 Menu 连线颜色
@@ -22,6 +22,12 @@
     const COUNT_COLOR = "#999999";          // 节点 [数量] 颜色
     const STRIKE_COLOR = "#d946ef";         // is_active=false 的中划线颜色
     const PRICE_COLOR = "#10b981";          // Item/Mod/Var 价格颜色
+    // Item 上下行距（第2页 Menu / 第3页 Category）；越大越疏，越小越密
+    const ITEM_ROW_GAP = 48;
+    const ITEM_ROW_GAP_NEST = ITEM_ROW_GAP + 16; // 嵌套展开时略放宽
+    const ITEM_ROW_GAP_HEAVY = ITEM_ROW_GAP + 4; // 大树略收/略放，可按需改
+    // 初始浏览与搜索居中共用的最大缩放，避免搜出来放大后 Item 间隙看起来比初始稀
+    const TREE_VIEW_SCALE = 0.95;
 
     console.log("🚀 [Infi Merchant 脚本] V11.0 三面板版启动！");
 
@@ -168,7 +174,7 @@
         }
     }, true);
 
-    function autoCenterTree(svg, zoom, focusNodes, duration = 0, minScale = 0.08) {
+    function autoCenterTree(svg, zoom, focusNodes, duration = 0, minScale = 0.08, maxScale = TREE_VIEW_SCALE) {
         if (!focusNodes || focusNodes.length === 0) return;
         const xValues = focusNodes.map(d => d.x);
         const yValues = focusNodes.map(d => d.y);
@@ -184,7 +190,8 @@
         const scaleX = viewWidth / (treeWidth || 1);
         const scaleY = viewHeight / (treeHeight || 1);
         let autoScale = Math.min(scaleX, scaleY) * 0.9;
-        autoScale = Math.max(minScale, Math.min(1.3, autoScale));
+        // maxScale 默认与初始镜头一致，避免搜索少节点时放大导致 Item 间隙“变稀”
+        autoScale = Math.max(minScale, Math.min(maxScale, autoScale));
 
         const centerTreeX = minY + treeWidth / 2;
         const centerTreeY = minX + treeHeight / 2;
@@ -2383,9 +2390,9 @@
                 window.__infiLocDetailAutoCenter = false;
             } else if (leftSearchKeyword && matchedNodesSet.size > 0) {
                 const focusNodes = root.descendants().filter(d => matchedNodesSet.has(d));
-                autoCenterTree(svg, zoom, focusNodes, 500);
+                autoCenterTree(svg, zoom, focusNodes, 500, 0.08, TREE_VIEW_SCALE);
             } else if (window.__infiLastLeftKeyword && !leftSearchKeyword) {
-                autoCenterTree(svg, zoom, root.descendants(), 500);
+                autoCenterTree(svg, zoom, root.descendants(), 500, 0.08, TREE_VIEW_SCALE);
             }
             window.__infiLastLeftKeyword = leftSearchKeyword;
         };
@@ -2637,9 +2644,9 @@
 
         const root = d3.hierarchy(treeData);
 
-        // 有展开嵌套时拉大行列距，避免子 Set 挤在一起
+        // 有展开嵌套时拉大行列距；默认行距看文件开头 ITEM_ROW_GAP
         const hasExpandedNest = !!(window.__infiMenuNestExpanded && window.__infiMenuNestExpanded.size > 0);
-        const dx = hasExpandedNest ? 64 : 42;
+        const dx = hasExpandedNest ? ITEM_ROW_GAP_NEST : ITEM_ROW_GAP;
         const dy = hasExpandedNest ? 420 : 340;
         const tree = d3.tree().nodeSize([dx, dy]);
         tree(root);
@@ -3076,13 +3083,13 @@
             svg.call(zoom).call(zoom.transform, prevTransform);
             mainGroup.attr("transform", prevTransform);
         } else if (window.__infiForceMenuAutoCenter) {
-            autoCenterTree(svg, zoom, root.descendants(), 500, 0.6);
+            autoCenterTree(svg, zoom, root.descendants(), 500, 0.6, TREE_VIEW_SCALE);
             window.__infiForceMenuAutoCenter = false;
         } else if (rightSearchKeyword && matchedNodesSet.size > 0) {
             const focusNodes = root.descendants().filter(d => matchedNodesSet.has(d));
-            autoCenterTree(svg, zoom, focusNodes, 500);
+            autoCenterTree(svg, zoom, focusNodes, 500, 0.08, TREE_VIEW_SCALE);
         } else if (window.__infiLastRightKeyword && !rightSearchKeyword) {
-            autoCenterTree(svg, zoom, root.descendants(), 500);
+            autoCenterTree(svg, zoom, root.descendants(), 500, 0.08, TREE_VIEW_SCALE);
         }
         window.__infiLastRightKeyword = rightSearchKeyword;
     }
@@ -3603,9 +3610,10 @@
         const allNodes = root.descendants();
         const nodeCount = allNodes.length;
         const heavyTree = nodeCount > 350;
-        // 大树略收行距，减少 SVG 高度带来的布局压力
-        const dx = heavyTree ? 56 : 100;
-        const dy = heavyTree ? 320 : 400;
+        // 与 menu 树对齐；默认行距看文件开头 ITEM_ROW_GAP
+        const hasExpandedNest = !!(window.__infiItemsNestExpanded && window.__infiItemsNestExpanded.size > 0);
+        const dx = heavyTree ? ITEM_ROW_GAP_HEAVY : (hasExpandedNest ? ITEM_ROW_GAP_NEST : ITEM_ROW_GAP);
+        const dy = heavyTree ? 320 : (hasExpandedNest ? 420 : 340);
         const tree = d3.tree().nodeSize([dx, dy]);
         tree(root);
 
@@ -3986,22 +3994,22 @@
         if (window.__infiItemsSkipAutoCenter) {
             window.__infiItemsSkipAutoCenter = false;
         } else if (window.__infiItemsForceAutoCenter) {
-            autoCenterTree(svg, zoom, root.descendants(), 500, 0.65);
+            autoCenterTree(svg, zoom, root.descendants(), 500, 0.65, TREE_VIEW_SCALE);
             window.__infiItemsForceAutoCenter = false;
         } else if (window.__infiItemsDetailAutoCenter) {
             const nodeCount = root.descendants().length;
             if (window.__infiShowItemsSubItems) {
-                autoCenterTree(svg, zoom, root.descendants(), 500, 0.4, 0.95);
+                autoCenterTree(svg, zoom, root.descendants(), 500, 0.4, TREE_VIEW_SCALE);
             } else {
                 const minScale = nodeCount > 220 ? 0.42 : (nodeCount > 120 ? 0.5 : 0.6);
-                autoCenterTree(svg, zoom, root.descendants(), 500, minScale, 1.1);
+                autoCenterTree(svg, zoom, root.descendants(), 500, minScale, TREE_VIEW_SCALE);
             }
             window.__infiItemsDetailAutoCenter = false;
         } else if (keyword && matchedNodesSet.size > 0) {
             const focusNodes = root.descendants().filter(d => matchedNodesSet.has(d));
-            autoCenterTree(svg, zoom, focusNodes, 500);
+            autoCenterTree(svg, zoom, focusNodes, 500, 0.08, TREE_VIEW_SCALE);
         } else if (window.__infiLastItemsKeyword && !keyword) {
-            autoCenterTree(svg, zoom, root.descendants(), 500);
+            autoCenterTree(svg, zoom, root.descendants(), 500, 0.08, TREE_VIEW_SCALE);
         }
         window.__infiLastItemsKeyword = keyword;
     }
