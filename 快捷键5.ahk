@@ -2002,7 +2002,70 @@ class init
              this.pendingShowLocalSearch := false
              SetTimer(() => init.ShowLocalSearchUi(), -120)
          }
+         ; 剪贴板偶发 Invalid memory 会整进程退出；宿主高频拉起，避免 Win+V 掉到系统剪贴板
+         try SetTimer(() => init.EnsureClipboardExtAlive(), 4000)
+         try init.EnsureClipboardExtAlive()
          OutputDebug("🎉 纯静默运行完毕！共成功拉起 " successCount " 个扩展脚本。`n")
+     }
+     ; 若 clipboard.ahk 已挂，或 clip_v1\need_relaunch.flag 存在，静默 hosted 再起
+     static EnsureClipboardExtAlive(*) {
+         static lastLaunch := 0
+         clip := A_ScriptDir "\ahk_ext\clipboard.ahk"
+         if !FileExist(clip)
+             return
+         flag := A_ScriptDir "\ahk_ext\data\clip_v1\need_relaunch.flag"
+         ; HELPME_HOME 同步目录也可能写了标记
+         try {
+             hh := EnvGet("HELPME_HOME")
+             if hh != "" {
+                 alt := hh "\ahk_ext\data\clip_v1\need_relaunch.flag"
+                 if FileExist(alt)
+                     flag := alt
+             }
+         }
+         needFlag := !!FileExist(flag)
+         alive := false
+         try {
+             for proc in ComObjGet("winmgmts:").ExecQuery(
+                 "Select ProcessId,CommandLine from Win32_Process where Name='AutoHotkey64.exe' or Name='AutoHotkey.exe'") {
+                 cmd := ""
+                 try cmd := StrLower(String(proc.CommandLine))
+                 if cmd = ""
+                     continue
+                 if InStr(cmd, "clipboard.ahk") {
+                     alive := true
+                     break
+                 }
+             }
+         } catch {
+         }
+         if alive {
+             if needFlag {
+                 try FileDelete(flag)
+             }
+             return
+         }
+         now := A_TickCount
+         ; 有崩溃标记时 3s 即可再拉；常规巡检 8s 节流
+         minGap := needFlag ? 3000 : 8000
+         if lastLaunch && (now - lastLaunch) < minGap
+             return
+         lastLaunch := now
+         try {
+             Run(Format('"{1}" "{2}" hosted', A_AhkPath, clip), , "Hide")
+             try {
+                 logDir := A_ScriptDir "\ahk_ext\data\clip_v1"
+                 DirCreate(logDir)
+                 FileAppend(FormatTime(, "yyyy-MM-dd HH:mm:ss") " host relaunch clipboard needFlag=" (needFlag ? 1 : 0) "`n"
+                     , logDir "\watchdog.log", "UTF-8")
+             }
+             if needFlag {
+                 try FileDelete(flag)
+             }
+             OutputDebug("EnsureClipboardExtAlive: relaunched clipboard.ahk`n")
+         } catch as e {
+             OutputDebug("EnsureClipboardExtAlive fail: " e.Message "`n")
+         }
      }
      ; Alt+空格：已显示则关闭；否则按上次形态唤出（贴边 want=1 → AI 贴边，否则正常 home）
      static ToggleLocalSearchUi() {
